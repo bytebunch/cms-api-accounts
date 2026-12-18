@@ -207,6 +207,7 @@ describe('OpenRouter', () => {
         is_free_tier: false,
         is_management_key: false,
         expires_at: null,
+        free_model_daily_requests: { used: 1234, limit: 2000, remaining: 766 },
       },
     },
   }
@@ -224,10 +225,21 @@ describe('OpenRouter', () => {
     expect(lines(done, 'limits')).toEqual([
       'This key’s spending limit: $12.50 left of $20.00',
       'Limit resets: monthly',
+      'Free model requests today: 1,234 of 2,000 (766 left)',
     ])
     expect(lines(done, 'balance')).toEqual([
       '(Not allowed for this key: the account’s credits need a management key.)',
     ])
+  })
+
+  it('free model requests without a daily limit show the count alone', async () => {
+    const key = routes['GET https://openrouter.ai/api/v1/key'] as { data: object }
+    const done = await check('openrouter', 'sk-or-v1-key-0000', {
+      'GET https://openrouter.ai/api/v1/key': {
+        data: { ...key.data, free_model_daily_requests: { used: 12, limit: null } },
+      },
+    })
+    expect(lines(done, 'limits')).toContain('Free model requests today: 12')
   })
 
   it('with a management key, the credits left', async () => {

@@ -22,7 +22,7 @@ const ICON: AdminIcon = `data:image/svg+xml;base64,${Buffer.from(KEY).toString('
  */
 export default definePlugin({
   id: 'api-accounts',
-  version: '1.0.0',
+  version: '1.1.0',
   name: 'API Accounts',
   description:
     'Give one API key or access token and see that account’s owner, plan, usage this month, limits and balance, as far as the service’s API shows them.',

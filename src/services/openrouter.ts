@@ -1,4 +1,4 @@
-import { money, num, str, when, yesNo } from '../format'
+import { money, num, str, usedOf, when, yesNo } from '../format'
 import { at } from '../http'
 import { bearer, take, type CheckInput } from './kit'
 
@@ -35,7 +35,7 @@ export async function check({ key, ask, card }: CheckInput): Promise<void> {
         card.add(
           'limits',
           'Free model requests today',
-          `${num(at(free, 'used')) ?? 0} of ${num(at(free, 'limit')) ?? '?'}`,
+          usedOf(at(free, 'used') ?? 0, at(free, 'limit')),
         )
       }
     },
