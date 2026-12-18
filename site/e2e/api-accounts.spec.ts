@@ -42,9 +42,24 @@ async function signIn(page: Page) {
   await expect(page).toHaveURL(/\/admin(\?|$)/)
 }
 
+/** The service list's search box, once its script has taken over from the plain select. */
+async function serviceSearch(page: Page) {
+  await expect(page.locator('select[name="service"]')).toBeHidden()
+  return page.getByRole('combobox', { name: 'Service', exact: true })
+}
+
+/** Chooses a service as a person would: types its name, and clicks it in the list. */
+async function chooseService(page: Page, service: string) {
+  const search = await serviceSearch(page)
+  await search.click()
+  await search.fill(service)
+  await page.getByRole('option', { name: service, exact: true }).click()
+  await expect(search).toHaveValue(service)
+}
+
 async function check(page: Page, service: string, key: string) {
   await page.goto('/admin/api-accounts')
-  await page.getByLabel('Service', { exact: true }).selectOption({ label: service })
+  await chooseService(page, service)
   await page.getByLabel('API key or token').fill(key)
   await page.getByRole('button', { name: 'Check', exact: true }).click()
 }
@@ -61,19 +76,91 @@ test('the screen is under Tools, and shows only the chosen service’s own field
   // A keyring is set on this site: no warning about keys not being kept.
   await expect(page.getByText('Keys aren’t kept between checks')).toHaveCount(0)
 
-  const service = page.getByLabel('Service', { exact: true })
-  await service.selectOption({ label: 'Twilio' })
+  await chooseService(page, 'Twilio')
   await expect(row(page, 'Account SID')).toBeVisible()
   await expect(row(page, 'Region')).toBeHidden()
   await expect(
     page.getByText('The account’s Auth Token, from the Console’s Account Info.'),
   ).toBeVisible()
-  await service.selectOption({ label: 'Mailgun' })
+  await chooseService(page, 'Mailgun')
   await expect(row(page, 'Account SID')).toBeHidden()
   await expect(row(page, 'Region')).toBeVisible()
-  await service.selectOption({ label: 'Claude (Anthropic)' })
+  await chooseService(page, 'Claude (Anthropic)')
   await expect(row(page, 'Region')).toBeHidden()
   await expect(page.getByText('The account’s Auth Token')).toBeHidden()
+})
+
+test('the service list is searched by name, and works from the keyboard', async ({ page }) => {
+  await signIn(page)
+  await page.goto('/admin/api-accounts')
+  const search = await serviceSearch(page)
+  const select = page.locator('select[name="service"]')
+  const list = page.getByRole('listbox', { name: 'Services' })
+  const options = list.getByRole('option')
+
+  // Opened, every service is there, under its group.
+  await search.click()
+  await expect(options).toHaveCount(await select.locator('option').count())
+  await search.fill('open')
+  await expect(options).toHaveText(['OpenAI', 'OpenRouter'])
+  await expect(list.getByRole('group', { name: 'AI' })).toBeVisible()
+  await expect(list.getByRole('group', { name: 'Hosting and cloud' })).toHaveCount(0)
+
+  // Down to the second, and Enter takes it: in the form's own select, without sending the form.
+  await search.press('ArrowDown')
+  await search.press('Enter')
+  await expect(search).toHaveValue('OpenRouter')
+  await expect(list).toBeHidden()
+  await expect(select).toHaveValue('openrouter')
+  await expect(page).toHaveURL('/admin/api-accounts')
+
+  // Every word typed counts, in any order.
+  await search.fill('gateway vercel')
+  await expect(options).toHaveText(['Vercel AI Gateway'])
+
+  // Nothing found is said; Escape puts back what is chosen.
+  await search.fill('nothing like it')
+  await expect(page.getByText('No service matches “nothing like it”.')).toBeVisible()
+  await search.press('Escape')
+  await expect(search).toHaveValue('OpenRouter')
+  await expect(list).toBeHidden()
+
+  // The first one found is taken by Enter alone, and its own field shows.
+  await search.fill('twil')
+  await search.press('Enter')
+  await expect(select).toHaveValue('twilio')
+  await expect(row(page, 'Account SID')).toBeVisible()
+
+  // Leaving the box closes the list and keeps the choice.
+  await search.click()
+  await search.fill('mail')
+  await page.getByLabel('API key or token').click()
+  await expect(list).toBeHidden()
+  await expect(search).toHaveValue('Twilio')
+})
+
+test('without scripts, the services are a plain list that still works', async ({
+  browser,
+  page,
+}) => {
+  await signIn(page)
+  const context = await browser.newContext({
+    javaScriptEnabled: false,
+    storageState: await page.context().storageState(),
+  })
+  try {
+    const plain = await context.newPage()
+    await plain.goto(new URL('/admin/api-accounts', page.url()).href)
+    const service = plain.getByLabel('Service', { exact: true })
+    await expect(service).toBeVisible()
+    await service.selectOption({ label: 'Twilio' })
+    await expect(row(plain, 'Account SID')).toBeVisible()
+    await service.selectOption({ label: 'Mailgun' })
+    await expect(row(plain, 'Region')).toBeVisible()
+    await expect(plain.locator('.api-accounts-search')).toHaveCount(0)
+  } finally {
+    await context.close()
+  }
 })
 
 test('a custom service is added, with the key sent in a header of its own', async ({ page }) => {

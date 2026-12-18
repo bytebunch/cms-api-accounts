@@ -61,9 +61,9 @@ export const SERVICES: readonly ServiceInfo[] = [
     id: 'openai',
     label: 'OpenAI',
     group: 'AI',
-    keyLabel: 'Admin API key',
+    keyLabel: 'API key or Admin API key',
     keyHelp:
-      'An Admin key (sk-admin-…) from the organization’s Admin keys page: an ordinary key can read nothing about the account.',
+      'Any key shows whose it is, its organization and its role there. An Admin key (sk-admin-…), from the organization’s Admin keys page, also shows the members, this month’s cost and tokens, and the rate limits.',
     fields: [],
     offers: ['account', 'usage', 'limits'],
     load: () => import('./openai'),

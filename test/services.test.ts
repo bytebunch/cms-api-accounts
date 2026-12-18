@@ -188,9 +188,117 @@ describe('OpenAI', () => {
     expect(done.calls.some((call) => call.url.pathname.includes('proj_old'))).toBe(false)
   })
 
-  it('an ordinary key, which reads nothing of the account, is refused', async () => {
-    const done = await check('openai', 'sk-proj-ordinary-1234', { [`GET ${OPENAI}`]: reply(401) })
-    expect(done.refused).toBe(true)
+  it('a key OpenAI refuses ends the check, saying so', async () => {
+    const done = await check('openai', 'sk-proj-revoked-1234', { [`GET ${OPENAI}`]: reply(401) })
+    expect(done).toMatchObject({
+      card: null,
+      error: 'The service refused this key.',
+      refused: true,
+    })
+  })
+
+  // A project or service-account key works, but the organization's endpoints answer it 403 (as a
+  // live service-account key did on 2026-12-18): /v1/me still says whose it is.
+  const ME = 'https://api.openai.com/v1/me'
+  const NOT_ADMIN = 'Identity Edge route authentication policy does not accept this credential'
+  const ADMIN_ONLY = '(Needs an Admin key (sk-admin-…).)'
+
+  it('a service-account key: its name, its organization, its role and project', async () => {
+    const done = await check('openai', 'sk-svcacct-project-key-0000-wxyz', {
+      [`GET ${OPENAI}`]: reply(403, NOT_ADMIN),
+      [`GET ${ME}`]: reply(
+        200,
+        {
+          id: 'user-sa1',
+          object: 'user',
+          created: 1790597582,
+          name: 'Billing bot',
+          email: null,
+          phone_number: '+15550100',
+          orgs: {
+            object: 'list',
+            data: [
+              {
+                id: 'org-other',
+                name: 'other',
+                title: 'Other Org',
+                role: 'owner',
+                personal: true,
+                is_default: true,
+                description: 'Personal org for someone@other.test',
+              },
+              {
+                id: 'org-9',
+                name: 'acme',
+                title: 'Acme Inc',
+                role: 'reader',
+                personal: false,
+                is_default: false,
+                description: 'Personal org for founder@acme.test',
+              },
+            ],
+          },
+        },
+        { 'openai-organization': 'acme', 'openai-project': 'proj_a' },
+      ),
+    })
+    expect(lines(done, 'account')).toEqual([
+      'Service account: Billing bot',
+      'Created: 2026-09-28',
+      'Organization: Acme Inc',
+      'Organization ID: org-9',
+      'Personal: No',
+      'Role: Reader',
+      'Project ID: proj_a',
+    ])
+    expect(JSON.stringify(done.card)).not.toMatch(/someone@|founder@|5550100|Other Org/)
+    expect(lines(done, 'usage')).toEqual([ADMIN_ONLY])
+    expect(lines(done, 'limits')).toEqual([ADMIN_ONLY])
+    expect(done.calls.map((call) => call.url.pathname)).toEqual(['/v1/organization', '/v1/me'])
+  })
+
+  it('a user’s project key: their name and email, and their one organization', async () => {
+    const done = await check('openai', 'sk-proj-user-key-0000-wxyz', {
+      [`GET ${OPENAI}`]: reply(403, { error: { message: 'Missing scopes: api.management.read' } }),
+      [`GET ${ME}`]: {
+        name: 'Olga Owner',
+        email: 'olga@acme.test',
+        created: 1700000000,
+        orgs: { data: [{ id: 'org-9', name: 'acme', title: 'Acme Inc', role: 'owner' }] },
+      },
+    })
+    expect(lines(done, 'account')).toEqual([
+      'Name: Olga Owner',
+      'Email: olga@acme.test',
+      'Organization: Acme Inc',
+      'Organization ID: org-9',
+      'Role: Owner',
+    ])
+  })
+
+  it('of several organizations and no header naming one, none is guessed', async () => {
+    const done = await check('openai', 'sk-proj-user-key-0000-wxyz', {
+      [`GET ${OPENAI}`]: reply(403),
+      [`GET ${ME}`]: {
+        name: 'Olga Owner',
+        orgs: {
+          data: [
+            { id: 'org-1', title: 'One' },
+            { id: 'org-2', title: 'Two' },
+          ],
+        },
+      },
+    })
+    expect(lines(done, 'account')).toEqual(['Name: Olga Owner'])
+  })
+
+  it('when /v1/me doesn’t answer, the account is noted as not allowed', async () => {
+    const done = await check('openai', 'sk-proj-user-key-0000-wxyz', {
+      [`GET ${OPENAI}`]: reply(403),
+    })
+    expect(lines(done, 'account')).toEqual(['(Not allowed for this key.)'])
+    expect(lines(done, 'usage')).toEqual([ADMIN_ONLY])
+    expect(lines(done, 'limits')).toEqual([ADMIN_ONLY])
   })
 })
 

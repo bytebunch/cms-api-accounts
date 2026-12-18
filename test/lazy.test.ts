@@ -36,6 +36,16 @@ describe('what the plugin loads before it’s used', () => {
     }
   })
 
+  // Next.js sends every admin screen each client component the admin's modules can reach, so the
+  // service list's wrapper comes along everywhere and must stay small; the search's own code is a
+  // chunk fetched only by the screen that shows it.
+  it('the service search: a small wrapper on every admin screen, its code only where it shows', () => {
+    expect(imports('service-select.tsx')).toEqual(['react'])
+    expect(source('service-select.tsx')).toContain(`lazy(() => import('./service-search'))`)
+    expect(imports('service-search.tsx')).toEqual(['react', './service-filter'])
+    expect(imports('service-filter.ts')).toEqual([])
+  })
+
   it('a service’s code is imported only when that service is checked', () => {
     expect(imports('services/index.ts')).toEqual([])
     const list = source('services/index.ts')

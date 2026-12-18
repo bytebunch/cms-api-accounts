@@ -1,6 +1,6 @@
 {
   "name": "@bytebunch/plugin-api-accounts",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "For OTW CMS: give one API key or access token and see that service account's owner, plan, usage this month, limits and balance, as far as the service's API shows them. Claude, OpenAI, OpenRouter, ElevenLabs, DeepSeek, Replicate, Vercel, Cloudflare, DigitalOcean, Netlify, GitHub, Twilio, SendGrid, Resend, Mailgun, Brevo, and services of your own.",
   "license": "Apache-2.0",
   "author": "ByteBunch",

@@ -125,6 +125,24 @@ describe('checking a key', () => {
     expect(page).toMatch(/>Refresh<\/button>/)
   })
 
+  it('the screens: one element to each id, and the services a plain select until scripts run', async () => {
+    const site = await boot()
+    await site.act('check', { service: 'claude', key: KEY })
+    for (const html of [
+      await site.html(),
+      await site.html('/admin/api-accounts/custom'),
+      await site.html('/admin/api-accounts/custom', { new: '1' }),
+    ]) {
+      const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(([, id]) => id)
+      expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([])
+    }
+    const page = await site.html()
+    expect(page).toMatch(/<select id="api-accounts-service" name="service">/)
+    expect(page).toContain('<optgroup label="AI"><option value="claude" selected="">')
+    // The search box comes with its script, in the browser only.
+    expect(page).not.toContain('class="api-accounts-search"')
+  })
+
   it('Refresh asks again with the kept key; Forget deletes it and the result', async () => {
     const site = await boot()
     await site.act('check', { service: 'claude', key: KEY })

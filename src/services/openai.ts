@@ -1,17 +1,28 @@
-import type { Entry } from '../card'
-import { count, money, monthStart, num, str, yesNo } from '../format'
-import { at, list, type Ask } from '../http'
+import type { CardBuilder, Entry } from '../card'
+import { count, day, money, monthStart, num, str, yesNo } from '../format'
+import { at, list, type Answer, type Ask } from '../http'
 import { bearer, query, take, type CheckInput } from './kit'
 
 const API = 'https://api.openai.com/v1/organization'
+/** Whose a key is: not in OpenAI's reference, but it answers every key the API accepts. */
+const ME = 'https://api.openai.com/v1/me'
 /** Members are read 100 at a time, up to this many pages. */
 const MEMBER_PAGES = 5
 /** Projects whose rate limits are shown. */
 const LIMIT_PROJECTS = 2
+const ADMIN_ONLY = 'Needs an Admin key (sk-admin-…).'
 
 export async function check({ key, now, ask, card }: CheckInput): Promise<void> {
   const headers = bearer(key)
   const org = await ask(API, { headers })
+  // Only an Admin key reads the organization; every other key OpenAI accepts is answered 403 by
+  // each of its endpoints, so the rest of them aren't asked.
+  if (!org.ok && org.reason === 'forbidden') {
+    showOwner(card, key, org, await ask(ME, { headers }))
+    card.note('usage', ADMIN_ONLY)
+    card.note('limits', ADMIN_ONLY)
+    return
+  }
   take(
     card,
     'account',
@@ -136,6 +147,50 @@ async function readMembers(ask: Ask, headers: Record<string, string>): Promise<M
     if (at(answer.json, 'has_more') !== true || !after) return { ok: true, found, more: false }
   }
   return { ok: true, found, more: true }
+}
+
+/**
+ * Whose a key is that can't read the organization: a person's name and email, or a service
+ * account's name. Of their organizations, only the one the key belongs to, which OpenAI names in a
+ * header of every answer (or the only one there is): its role there, and the key's project. Never
+ * an organization's description, which names a person, nor a phone number.
+ */
+function showOwner(
+  card: CardBuilder,
+  key: string,
+  forbidden: Answer & { ok: false },
+  me: Answer,
+): void {
+  if (!me.ok) {
+    card.note('account', forbidden.detail)
+    return
+  }
+  const { json, headers } = me
+  if (key.startsWith('sk-svcacct-')) {
+    card.add('account', 'Service account', str(at(json, 'name')))
+    card.add('account', 'Created', day(at(json, 'created')))
+  } else {
+    card.add('account', 'Name', str(at(json, 'name')))
+    card.add('account', 'Email', str(at(json, 'email')))
+  }
+  const orgs = list(json, 'orgs', 'data')
+  const named = headers.get('openai-organization')
+  const ours =
+    orgs.find((org) => named !== null && at(org, 'name') === named) ??
+    (orgs.length === 1 ? orgs[0] : undefined)
+  if (ours !== undefined) {
+    card.add('account', 'Organization', str(at(ours, 'title')) ?? str(at(ours, 'name')))
+    card.add('account', 'Organization ID', str(at(ours, 'id')))
+    card.add('account', 'Personal', yesNo(at(ours, 'personal')))
+    card.add('account', 'Role', role(at(ours, 'role')))
+  }
+  card.add('account', 'Project ID', str(headers.get('openai-project')))
+}
+
+/** `reader` as `Reader`, `billing_admin` as `Billing admin`. */
+function role(value: unknown): string | null {
+  const name = str(value)
+  return name ? `${name.charAt(0).toUpperCase()}${name.slice(1).replaceAll('_', ' ')}` : null
 }
 
 function person(member: unknown): string {

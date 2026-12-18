@@ -12,10 +12,31 @@ import { SECTIONS, SECTION_TITLES, type Card } from './card'
 import { ENV } from './keyring'
 import { REQUEST_SLOTS, type RecipeFormValues } from './recipe-form'
 import { RECIPE_LIMITS } from './recipes'
+import type { ServiceGroup } from './service-filter'
+import { ServiceSelect } from './service-select'
 import type { LastCheck } from './store'
 
 const CHECK_FORM = 'api-accounts-check'
 const RECIPE_FORM = 'api-accounts-recipe'
+const SEARCH = 'api-accounts-search'
+
+/** The admin's own select arrow, so the search box reads as the list it stands in for. */
+const ARROW =
+  "url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20width%3D%2220%22%20height%3D%2220%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cpath%20d%3D%22M5%206l5%205%205-5%202%201-7%207-7-7%202-1z%22%20fill%3D%22%23555%22%2F%3E%3C%2Fsvg%3E')"
+
+/** The service search box, drawn as the admin draws a select and its open list. */
+const SEARCH_STYLES = `
+.${SEARCH} { position: relative; display: inline-block; width: 25em; max-width: 100%; vertical-align: middle; }
+.${SEARCH} input { width: 100%; margin: 0; padding-right: 32px; background: #fff ${ARROW} no-repeat right 8px top 55%; background-size: 16px 16px; }
+.${SEARCH}-list { position: absolute; z-index: 100; top: calc(100% + 4px); left: 0; right: 0; max-height: min(22em, 60vh); overflow-y: auto; overscroll-behavior: contain; padding: 4px 0; border: 1px solid var(--wp-input-border, #8c8f94); border-radius: 2px; background: #fff; box-shadow: 0 4px 12px rgb(0 0 0 / 0.12); }
+.${SEARCH}-list[hidden] { display: none; }
+.${SEARCH}-group { padding: 8px 12px 4px; color: #646970; font-size: 12px; font-weight: 600; }
+.${SEARCH} [role='option'] { padding: 6px 12px 6px 20px; cursor: pointer; }
+.${SEARCH} [role='option'][aria-selected='true'] { font-weight: 600; }
+.${SEARCH} [role='option'].is-active { background: var(--wp-highlight, #2271b1); color: #fff; }
+.${SEARCH}-none { margin: 0; padding: 8px 12px; color: #646970; }
+@media screen and (max-width: 782px) { .${SEARCH} { width: 100%; } }
+`
 
 /** A value as a CSS string, as the CMS's own show-when rules write it: nothing in it can end the rule. */
 const quote = (value: string) =>
@@ -67,7 +88,22 @@ export function AccountsPage({
     ...Object.fromEntries([...fields].map(([name, entry]) => [name, entry.services])),
     ...Object.fromEntries(services.map((service) => [`help-${service.id}`, [service.id]])),
   })
-  const groups = [...new Set(services.map((service) => service.group))]
+  const groups: ServiceGroup[] = [
+    ...[...new Set(services.map((service) => service.group))].map((group) => ({
+      label: group,
+      options: services
+        .filter((service) => service.group === group)
+        .map((service) => ({ value: service.id, label: service.label })),
+    })),
+    ...(recipes.length > 0
+      ? [
+          {
+            label: 'Custom services',
+            options: recipes.map((recipe) => ({ value: recipe.id, label: recipe.name })),
+          },
+        ]
+      : []),
+  ]
   const chosen = last?.service ?? services[0]?.id ?? ''
 
   return (
@@ -75,35 +111,22 @@ export function AccountsPage({
       <KeyringNotice keyring={keyring} />
       {last && <LastResult last={last} refreshUrl={refreshUrl} forgetUrl={forgetUrl} />}
 
-      <Postbox id="api-accounts-check" title="Check a key">
+      <Postbox id="api-accounts-check-box" title="Check a key">
         <style href={CHECK_FORM} precedence="default">
           {rules}
+        </style>
+        <style href={SEARCH} precedence="default">
+          {SEARCH_STYLES}
         </style>
         <form id={CHECK_FORM} method="post" action={checkUrl} autoComplete="off">
           <FormTable>
             <FormField label="Service" htmlFor="api-accounts-service">
-              <select id="api-accounts-service" name="service" defaultValue={chosen}>
-                {groups.map((group) => (
-                  <optgroup key={group} label={group}>
-                    {services
-                      .filter((service) => service.group === group)
-                      .map((service) => (
-                        <option key={service.id} value={service.id}>
-                          {service.label}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-                {recipes.length > 0 && (
-                  <optgroup label="Custom services">
-                    {recipes.map((recipe) => (
-                      <option key={recipe.id} value={recipe.id}>
-                        {recipe.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
+              <ServiceSelect
+                id="api-accounts-service"
+                name="service"
+                groups={groups}
+                defaultValue={chosen}
+              />
               {services.map((service) => (
                 <p key={service.id} className="description" data-show={`help-${service.id}`}>
                   <strong>{service.keyLabel}.</strong> {service.keyHelp}
@@ -354,7 +377,10 @@ function RecipeEditor({
     'auth-user': ['basic'],
   })
   return (
-    <Postbox id="api-accounts-recipe" title={id ? `Edit ${values.name}` : 'Add a custom service'}>
+    <Postbox
+      id="api-accounts-recipe-box"
+      title={id ? `Edit ${values.name}` : 'Add a custom service'}
+    >
       <style href={RECIPE_FORM} precedence="default">
         {rules}
       </style>
